@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from sqlmodel import Session
 
 from ..db import get_session
+from ..fusion.engine import run_after_input
 from ..models import SeismoscopeRecord
 from ..util import iso_to_ms, now_ms
 
@@ -38,6 +39,7 @@ def post_record(rec: ScopeIn, session: Session = Depends(get_session)) -> dict:
     row = SeismoscopeRecord(**rec.model_dump(), received_ms=now_ms())
     session.add(row)
     session.commit()
+    run_after_input(session)
     return {"stored": 1, "id": row.id}
 
 
@@ -75,4 +77,5 @@ async def upload_csv(request: Request, session: Session = Depends(get_session)) 
     rows = [SeismoscopeRecord(**r, received_ms=received) for r in records]
     session.add_all(rows)
     session.commit()
+    run_after_input(session)
     return {"stored": len(rows)}

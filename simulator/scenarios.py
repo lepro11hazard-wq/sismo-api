@@ -173,18 +173,66 @@ def _reports(ev: dict, origin_t: float, rng) -> list[Action]:
     return out
 
 
-def buea_tremor(start_ms: int, rng: np.random.Generator) -> list[Action]:
-    """M~3.4 tremor at 4.18 N, 9.27 E, 8 km deep, played out over ~90 s."""
+BUEA_EVENT = {"lat": 4.18, "lon": 9.27, "depth_km": 8.0, "mag": 3.4}
+
+
+def _tremor(start_ms: int, rng: np.random.Generator, silent_station: str | None = None) -> list[Action]:
+    """The Buea tremor; optionally one station's last heartbeat is 95 s old at start and never renewed."""
     origin_t = 5.0
-    ev = {"lat": 4.18, "lon": 9.27, "depth_km": 8.0, "mag": 3.4, "origin_ms": start_ms + int(origin_t * 1000)}
+    ev = {**BUEA_EVENT, "origin_ms": start_ms + int(origin_t * 1000)}
     stations = load_data("stations.json")["stations"]
-    actions = (
-        _heartbeats(start_ms, stations, [0, 30, 60, 89])
-        + _picks(ev, origin_t, stations, rng)
-        + _scopes(ev, origin_t, rng)
-        + _reports(ev, origin_t, rng)
-    )
+    alive = [s for s in stations if s["code"] != silent_station]
+    actions = _heartbeats(start_ms, alive, [0, 30, 60, 89])
+    if silent_station:
+        # Last heartbeat 95 s before start: the station still counts as online for its picks
+        # (~10 s in), then passes the 120 s limit at ~25 s and goes offline.
+        actions.append(Action(0, "/api/seismic/heartbeat",
+                              {"station_code": silent_station, "ts_ms": start_ms - 95_000}, "heartbeat"))
+    actions += _picks(ev, origin_t, stations, rng) + _scopes(ev, origin_t, rng) + _reports(ev, origin_t, rng)
     return sorted(actions)
 
 
-SCENARIOS = {"buea_tremor": buea_tremor}
+def buea_tremor(start_ms: int, rng: np.random.Generator) -> list[Action]:
+    """1. M~3.4 tremor at 4.18 N, 9.27 E, 8 km deep, played out over ~90 s."""
+    return _tremor(start_ms, rng)
+
+
+def station_down(start_ms: int, rng: np.random.Generator) -> list[Action]:
+    """3. The Buea tremor while BAK stops sending heartbeats: BAK goes offline at ~25 s, the zone widens."""
+    return _tremor(start_ms, rng, silent_station="BAK")
+
+
+def prank_flood(start_ms: int, rng: np.random.Generator) -> list[Action]:
+    """2. 30 SMS reports from 12 phones around Molyko, no instruments; 3 people claim ash. ~70 s."""
+    stations = load_data("stations.json")["stations"]
+    actions = _heartbeats(start_ms, stations, [0, 30, 60])
+    phones = [fake_phone(rng) for _ in range(12)]
+    for i in range(30):
+        quarter = ["Molyko", "Bonduma"][i % 2]
+        level = int(rng.choice([4, 5]))
+        ash = i < 3  # the first three senders also claim ash
+        text = f"Q {level} {quarter.upper()}" + (" ASH" if ash else "")
+        t = 5 + 2 * i
+        payload = {"source": "sms", "phone": phones[i % len(phones)], "quarter": quarter, "raw_text": text,
+                   "device_ms": start_ms + int(t * 1000), "simulated": True}
+        actions.append(Action(t, "/api/reports", payload, "report (flood)"))
+    return sorted(actions)
+
+
+def truck_noise(start_ms: int, rng: np.random.Generator) -> list[Action]:
+    """4. A heavy truck passes MAL: two P triggers at one station only, nobody feels anything. ~30 s."""
+    stations = load_data("stations.json")["stations"]
+    actions = _heartbeats(start_ms, stations, [0, 25])
+    for i, t in enumerate((10.0, 13.5)):
+        pick = {"station_code": "MAL", "phase": "P", "arrival_ms": start_ms + int(t * 1000),
+                "amplitude": round(float(rng.uniform(0.0005, 0.001)), 5), "frequency_hz": 18.0, "simulated": True}
+        actions.append(Action(t + 0.5, "/api/seismic/picks", [pick], f"pick MAL P (truck {i + 1})"))
+    return sorted(actions)
+
+
+SCENARIOS = {
+    "buea_tremor": buea_tremor,
+    "prank_flood": prank_flood,
+    "station_down": station_down,
+    "truck_noise": truck_noise,
+}

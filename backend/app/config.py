@@ -58,15 +58,21 @@ GRID_STEP_DEG = 0.005  # ASSUMPTION - validate with geophysicist
 GRID_DEPTH_KM = (0, 30)  # ASSUMPTION - validate with geophysicist
 GRID_DEPTH_STEP_KM = 2  # ASSUMPTION - validate with geophysicist
 UNCERTAINTY_RMS_MARGIN_S = 0.15  # ASSUMPTION - validate with geophysicist
+# The margin is exactly 0.15 s with 6 stations (2 spare stations beyond the 4 unknowns
+# lat/lon/depth/origin) and grows as sqrt(2 / spare) when stations drop out, so the zone
+# widens when a station goes offline. ASSUMPTION - validate with geophysicist
+ZONE_REFERENCE_SPARE_STATIONS = 2  # ASSUMPTION - validate with geophysicist
 FALLBACK_UNCERTAINTY_KM = 8  # ASSUMPTION - validate with geophysicist
 
 # --- Felt intensity (PRD 8.4) -----------------------------------------------
 # Predicted MMI = A + B*M - C*log10(R_hypo_km). Placeholder coefficients.
-ATTEN_A = 1.0  # ASSUMPTION - validate with geophysicist
+ATTEN_A = 2.7  # ASSUMPTION - validate with geophysicist
 ATTEN_B = 1.5  # ASSUMPTION - validate with geophysicist
-ATTEN_C = 2.0  # ASSUMPTION - validate with geophysicist
+ATTEN_C = 3.5  # ASSUMPTION - validate with geophysicist
 RESIDUAL_CONSISTENT = 1.5  # ASSUMPTION - validate with geophysicist
 RESIDUAL_OUTLIER = 2.5  # ASSUMPTION - validate with geophysicist
+PARTLY_CONSISTENT_FACTOR = 0.5  # weight factor for 1.5 < residual <= 2.5. ASSUMPTION - validate with geophysicist
+ALERT_MIN_MMI = 4  # a quarter is "exposed" at predicted MMI >= this. ASSUMPTION - validate with geophysicist
 
 # --- Rough magnitude from amplitude (Richter-style, placeholder) -------------
 # log10(A_mm) = M - MAG_LOG_DIST*log10(R) - MAG_LIN_DIST*R - MAG_CONST
@@ -88,6 +94,20 @@ SCOPE_DISPLACEMENT_TO_MMI = [  # ASSUMPTION - validate with geophysicist
 # --- SMS level -> MMI (PRD 8.1) ---------------------------------------------
 SMS_LEVEL_TO_MMI = {1: 2, 2: 3, 3: 4, 4: 5, 5: 6}  # ASSUMPTION - validate with geophysicist
 
+# --- Citizen answers -> MMI (PRD 8.1) ---------------------------------------
+NOT_FELT_MMI = 1  # ASSUMPTION - validate with geophysicist
+FELT_ONLY_MMI = 3  # "felt it" alone is II-III; we take III. ASSUMPTION - validate with geophysicist
+
+# --- Phone sensor peak acceleration (g) -> MMI ------------------------------
+PHONE_PGA_TO_MMI = [  # (minimum peak g, MMI). ASSUMPTION - validate with geophysicist
+    (0.0017, 2),
+    (0.014, 4),
+    (0.039, 5),
+    (0.092, 6),
+    (0.18, 7),
+    (0.34, 8),
+]
+
 # --- Filters (PRD 8.5) ------------------------------------------------------
 RATE_LIMIT_REPORTS = 2  # ASSUMPTION - validate with geophysicist
 RATE_LIMIT_WINDOW_S = 10 * 60  # ASSUMPTION - validate with geophysicist
@@ -106,3 +126,15 @@ SCOPE_RADIUS_KM = 25  # ASSUMPTION - validate with geophysicist
 CITIZEN_WEIGHT_SATURATION = 20  # ASSUMPTION - validate with geophysicist
 RMS_GOOD_S = 0.2  # ASSUMPTION - validate with geophysicist
 RMS_PENALTY_ABOVE_S = 0.3  # ASSUMPTION - validate with geophysicist
+RMS_PENALTY_PER_S = 50  # points lost per second of RMS above 0.3 s. ASSUMPTION - validate with geophysicist
+INSTRUMENT_ONLY_AFTER_S = 5 * 60  # ASSUMPTION - validate with geophysicist
+
+# --- Explainability (PRD 8.8) -----------------------------------------------
+POPULATED_QUARTER_RADIUS_KM = 10  # ASSUMPTION - validate with geophysicist
+NO_REPORTS_AFTER_S = 5 * 60  # ASSUMPTION - validate with geophysicist
+CROWD_CONFLICT_LEVELS = 2  # ASSUMPTION - validate with geophysicist
+SCOPE_CONFLICT_LEVELS = 2  # ASSUMPTION - validate with geophysicist
+HISTORY_MERGE_S = 10  # same-component score changes this close are merged into one entry
+
+# --- Engine -----------------------------------------------------------------
+EVENT_MATCH_S = 60  # a new location within this of an event's origin updates that event. ASSUMPTION - validate with geophysicist

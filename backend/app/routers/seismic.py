@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlmodel import Session
 
 from ..db import get_session
+from ..fusion.engine import run_after_input
 from ..models import SeismicPick, Station
 from ..util import now_ms
 
@@ -45,6 +46,7 @@ def post_picks(picks: list[PickIn], session: Session = Depends(get_session)) -> 
     rows = [SeismicPick(**p.model_dump(), received_ms=received) for p in picks]
     session.add_all(rows)
     session.commit()
+    run_after_input(session)
     return {"stored": len(rows), "ids": [r.id for r in rows]}
 
 
@@ -56,4 +58,5 @@ def post_heartbeat(hb: HeartbeatIn, session: Session = Depends(get_session)) -> 
     station.status = "online"
     session.add(station)
     session.commit()
+    run_after_input(session)
     return {"station_code": station.code, "status": station.status, "simulated": station.simulated}

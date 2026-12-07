@@ -60,7 +60,19 @@ def run(name: str, api: str, speed: float, seed: int, reset: bool) -> int:
     print(f"done in {time.monotonic() - t0:.1f} s:", dict(ok), "failed:", failed)
     if lag > 2:
         print(f"WARNING: finished {lag:.0f} s behind schedule; timestamps vs received_ms will look skewed.")
+    print_events(api)
     return 1 if failed else 0
+
+
+def print_events(api: str) -> None:
+    """One line per event after the run: state, score and where."""
+    with urllib.request.urlopen(api + "/api/events", timeout=10) as resp:
+        events = json.loads(resp.read())
+    if not events:
+        print("events: none")
+    for e in events:
+        print(f"event #{e['id']}: {e['state']} {e['confidence']}/100 at {e['lat']:.3f} N {e['lon']:.3f} E "
+              f"(±{e['uncertainty_km']} km), alert={e['alert_status']}")
 
 
 def main() -> None:

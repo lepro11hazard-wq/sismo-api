@@ -1,22 +1,29 @@
 # sismo-api
 
 Backend and simulator for **Sismo**, a multi-source monitoring platform for Mount Cameroon.
-It takes in seismic station picks, seismoscope records and citizen reports, and (from M2) fuses them into located events with an explainable confidence score.
+It takes in seismic station picks, seismoscope records and citizen reports, and fuses them into located events with an explainable confidence score.
 
 The frontend lives in the separate `sismo-web` repo. This API does **not** serve it. It allows the frontend's origin through CORS (`FRONTEND_URL`).
 
 > All station feeds, seismoscope records and simulator reports are **SIMULATED**. Each row carries `simulated: true`.
 
-## Status: milestone M1
+## Status: milestone M2
 
 | Works | Not yet |
 |---|---|
-| Tables: Station, SeismicPick, SeismoscopeRecord, Report, Reporter, Event | Fusion engine (M2) |
-| `POST /api/seismic/picks`, `POST /api/seismic/heartbeat` | WebSocket `/ws/live` (M3) |
-| `POST /api/seismoscope`, `POST /api/seismoscope/upload` (CSV body) | SMS / USSD, `/lowband` (M4) |
-| `POST /api/reports`, `POST /api/sensor/trigger`, `GET /api/reports?since=` | Alert approval (M5) |
-| `GET /api/stations`, `/api/quarters`, `/api/seismoscopes`, `/api/events` | Other simulator scenarios |
-| `POST /api/demo/reset` and the `buea_tremor` simulator scenario | |
+| All ingest endpoints (picks, heartbeat, seismoscope JSON + CSV, reports, sensor trigger) | WebSocket `/ws/live`, Story mode, `story_step` / `analyst_notification` broadcast (M3) |
+| Fusion engine runs on every input: normalize, associate, locate, intensity check, filters, confidence, explain, trust | SMS / USSD endpoints, `/lowband` (M4) |
+| `GET /api/events`, `/api/events/{id}` (with linked inputs), `/api/events/{id}/explain` | Alert approval, `POST /api/demo/{scenario}` (M5) |
+| Scenarios: `buea_tremor`, `prank_flood`, `station_down`, `truck_noise` | |
+
+Scenario outcomes (speed 1):
+
+| Scenario | Result |
+|---|---|
+| `buea_tremor` | `confirmed` 95/100 at 4.185 N 9.270 E (±5.6 km), Limbe prank `rejected`, 2 duplicates `merged`, alert `pending_approval` |
+| `prank_flood` | `unverified_crowd` 9/100, 18 of 30 merged, conflict "3 people report ash; no instrument signal", no alert |
+| `station_down` | BAK offline, zone ±5.6 → ±6.9 km, `confirmed` 92/100 (−3 instruments), issue "BAK offline for 4 min" |
+| `truck_noise` | no event; the lone MAL trigger is logged as noise |
 
 ## Run locally (Windows PowerShell)
 

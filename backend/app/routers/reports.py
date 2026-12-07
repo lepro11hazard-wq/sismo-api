@@ -12,6 +12,7 @@ from sqlmodel import Session, select
 
 from ..config import TRUST_START
 from ..db import get_session
+from ..fusion.engine import run_after_input
 from ..models import Report, Reporter
 from ..util import hash_phone, now_ms
 
@@ -63,6 +64,7 @@ def post_report(data: ReportIn, session: Session = Depends(get_session)) -> dict
     row = Report(**fields, phone_hash=phone_hash, received_ms=now_ms())
     session.add(row)
     session.commit()
+    run_after_input(session)
     session.refresh(row)
     return _public(row)
 
@@ -82,6 +84,7 @@ def post_sensor_trigger(data: SensorTriggerIn, session: Session = Depends(get_se
     )
     session.add(row)
     session.commit()
+    run_after_input(session)
     session.refresh(row)
     return _public(row)
 
