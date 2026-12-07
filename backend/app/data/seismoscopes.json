@@ -1,11 +1,11 @@
 {
   "note": "SIMULATED. Seismoscope sites are invented placeholders around Mount Cameroon; positions approximate, verify.",
   "seismoscopes": [
-    {"scope_id": "SCP-BUEA", "name": "Buea Town", "lat": 4.155, "lon": 9.240},
-    {"scope_id": "SCP-MOLYKO", "name": "Molyko", "lat": 4.150, "lon": 9.287},
-    {"scope_id": "SCP-MUEA", "name": "Muea", "lat": 4.110, "lon": 9.318},
-    {"scope_id": "SCP-EKONA", "name": "Ekona", "lat": 4.214, "lon": 9.322},
-    {"scope_id": "SCP-LIMBE", "name": "Limbe", "lat": 4.020, "lon": 9.210},
-    {"scope_id": "SCP-TIKO", "name": "Tiko", "lat": 4.077, "lon": 9.360}
+    {"scope_id": "SC-01", "name": "Bokwango", "lat": 4.170, "lon": 9.225},
+    {"scope_id": "SC-02", "name": "Molyko", "lat": 4.150, "lon": 9.287},
+    {"scope_id": "SC-03", "name": "Limbe", "lat": 4.020, "lon": 9.210},
+    {"scope_id": "SC-04", "name": "Muea", "lat": 4.110, "lon": 9.318},
+    {"scope_id": "SC-05", "name": "Ekona", "lat": 4.214, "lon": 9.322},
+    {"scope_id": "SC-06", "name": "Tiko", "lat": 4.077, "lon": 9.360}
   ]
 }

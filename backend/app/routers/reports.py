@@ -44,10 +44,10 @@ class SensorTriggerIn(BaseModel):
     simulated: bool = False
 
 
-def _ensure_reporter(session: Session, phone_hash: Optional[str]) -> None:
+def _ensure_reporter(session: Session, phone_hash: Optional[str], simulated: bool) -> None:
     """Create a Reporter row with starting trust the first time we see a phone."""
     if phone_hash and session.get(Reporter, phone_hash) is None:
-        session.add(Reporter(phone_hash=phone_hash, trust=TRUST_START))
+        session.add(Reporter(phone_hash=phone_hash, trust=TRUST_START, simulated=simulated))
 
 
 def _public(report: Report) -> dict:
@@ -59,7 +59,7 @@ def post_report(data: ReportIn, session: Session = Depends(get_session)) -> dict
     """Store one citizen report."""
     fields = data.model_dump(exclude={"phone"})
     phone_hash = hash_phone(data.phone)
-    _ensure_reporter(session, phone_hash)
+    _ensure_reporter(session, phone_hash, data.simulated)
     row = Report(**fields, phone_hash=phone_hash, received_ms=now_ms())
     session.add(row)
     session.commit()

@@ -78,6 +78,7 @@ class Reporter(SQLModel, table=True):
     trust: float = 0.5
     n_confirmed: int = 0
     n_rejected: int = 0
+    simulated: bool = False
 
 
 class Event(SQLModel, table=True):
@@ -91,6 +92,10 @@ class Event(SQLModel, table=True):
     zone_geojson: Optional[dict] = Field(default=None, sa_column=Column(JSON))
     confidence: int = 0
     breakdown: Optional[dict] = Field(default=None, sa_column=Column(JSON))
+    # [{ms, score, delta, component, reason}] - why the score moved (PRD 8.8)
+    score_history: list = Field(default_factory=list, sa_column=Column(JSON))
+    # [{kind, severity, text, refs}] - missing or conflicting evidence (PRD 8.8)
+    evidence_issues: list = Field(default_factory=list, sa_column=Column(JSON))
     state: str = "candidate"
     n_stations: int = 0
     n_scopes: int = 0

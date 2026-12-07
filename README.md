@@ -62,8 +62,9 @@ See `.env.example`. `FRONTEND_URL` takes a comma-separated list of allowed origi
 
 - Build command: `pip install -r requirements.txt`
 - Start command: `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`
-- Environment: set `FRONTEND_URL` to the sismo-web Static Site URL. The `.python-version` file pins Python 3.11.
-- The SQLite file is lost on every redeploy or restart unless you attach a persistent disk. That is fine for the demo.
+- Environment: `FRONTEND_URL`, `AT_USERNAME`, `AT_API_KEY`, `ANALYST_TOKEN`, `PYTHON_VERSION=3.11.9`.
+- Order: deploy the backend first. Put its URL in `sismo-web/js/config.js`, deploy the frontend, then set the backend's `FRONTEND_URL` to the frontend URL.
+- Free web services sleep after 15 min idle and lose SQLite on restart. Open the site 2 minutes before the pitch and press Play to rebuild the data.
 
 ## Layout
 
