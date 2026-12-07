@@ -270,7 +270,6 @@ def apply_judgements(ctx: Ctx, event_id: int, reports: list[Report], ev: dict) -
     judged = []
     for r in reports:
         j = judge_report(ctx, r, ev)
-        j["newly_rejected"] = j["status"] == "rejected" and (r.status != "rejected" or r.event_id != event_id)
         r.status, r.reason, r.weight, r.event_id = j["status"], j["reason"], j["weight"], event_id
         ctx.assigned[r.id] = event_id
         judged.append({**j, "report": r})
@@ -330,8 +329,7 @@ def citizen_parts(judged: list[dict]) -> dict:
         "n_considered": len(considered),
         "quarters": {j["report"].quarter for j in consistent if j["report"].quarter},
         "residuals": residuals,
-        "newly_rejected": [{"quarter": j["report"].quarter or "?", "mmi": j["report"].mmi, "residual": j["residual"]}
-                           for j in judged if j["newly_rejected"]],
+        "n_rejected": sum(1 for j in judged if j["status"] == "rejected"),
     }
 
 
@@ -344,15 +342,20 @@ def instrument_breakdown(loc: dict, scopes: dict, cp: dict) -> dict:
     }
 
 
-def instrument_reasons(ctx: Ctx, old: dict, loc: dict, scopes: dict, cp: dict) -> dict:
+def merged_count(ctx: Ctx, event_id: int) -> int:
+    """Duplicates folded into a report that belongs to this event."""
+    return sum(1 for m in ctx.merges.values() if ctx.assigned.get(m["merged_into"]) == event_id)
+
+
+def instrument_reasons(ctx: Ctx, old: dict, loc: dict, scopes: dict, cp: dict, n_merged: int = 0) -> dict:
     prev_stations = set((old.get("details") or {}).get("stations", []))
     dropped = sorted(c for c in prev_stations - set(loc["stations"]) if ctx.stations[c].status == "offline")
-    matching = [f"{s['scope_id']} {s['name']}" for s in scopes["matching"]]
+    matching = [s["name"] for s in scopes["matching"]]
     mean_abs = sum(abs(r) for r in cp["residuals"]) / len(cp["residuals"]) if cp["residuals"] else 0.0
     return {
         "instruments": explain.instruments_reason(loc["n_stations"], loc["rms_s"], loc["uncertainty_km"], dropped),
         "seismoscopes": explain.scopes_reason(matching, len(scopes["near"])),
-        "citizens": explain.citizens_reason(cp["n_consistent"], len(cp["quarters"]), cp["newly_rejected"]),
+        "citizens": explain.citizens_reason(cp["n_consistent"], len(cp["quarters"]), cp["n_rejected"], n_merged),
         "coherence": explain.coherence_reason(mean_abs),
     }
 
@@ -416,7 +419,7 @@ def score_instrument_event(session: Session, ctx: Ctx, event: Event, loc: dict, 
               "zone_geojson": loc["zone_geojson"], "n_stations": loc["n_stations"], "n_scopes": len(scopes["records"]),
               "n_reports": sum(1 for j in judged if j["status"] != "merged"),
               "simulated": all(ctx.stations[c].simulated for c in loc["stations"]) if loc["stations"] else True}
-    reasons = instrument_reasons(ctx, event.breakdown or {}, loc, scopes, cp)
+    reasons = instrument_reasons(ctx, event.breakdown or {}, loc, scopes, cp, merged_count(ctx, event.id))
     save_event(ctx, event, fields, {**breakdown, "details": details}, reasons, issues, state, exposed)
 
 

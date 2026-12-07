@@ -249,3 +249,57 @@ def test_engine_is_idempotent_once_trust_has_settled(session):
     engine.run(session, now_ms=T0 + 60_000)
     ev = only_event(session)
     assert (ev.confidence, ev.state, len(ev.score_history)) == snapshot
+
+
+def play_scenario(s, actions):
+    """Apply simulator actions straight to the database (no HTTP, no broadcast), then fuse once."""
+    from backend.app import schemas
+    last = 0
+    for a in actions:
+        t = a.payload[0]["arrival_ms"] if a.path.endswith("picks") else 0
+        if a.path.endswith("heartbeat"):
+            st = s.get(Station, a.payload["station_code"])
+            st.last_heartbeat_ms, st.status = a.payload["ts_ms"], "online"
+            t = a.payload["ts_ms"]
+        elif a.path.endswith("picks"):
+            s.add(SeismicPick(**schemas.PickIn(**a.payload[0]).model_dump(), received_ms=t + 500))
+        elif a.path == "/api/seismoscope":
+            rec = schemas.ScopeIn(**a.payload).model_dump()
+            s.add(SeismoscopeRecord(**rec, received_ms=rec["recorded_ms"]))
+            t = rec["recorded_ms"]
+        elif a.path == "/api/reports":
+            data = schemas.ReportIn(**a.payload)
+            r = Report(**data.model_dump(exclude={"phone"}), phone_hash=hash_phone(data.phone),
+                       received_ms=(data.device_ms or T0) + 1000)
+            if r.phone_hash and s.get(Reporter, r.phone_hash) is None:
+                s.add(Reporter(phone_hash=r.phone_hash))
+            s.add(r)
+            t = r.received_ms
+        s.commit()
+        last = max(last, t)
+    engine.run(s, now_ms=last + 1000)
+    return only_event(s)
+
+
+def test_buea_tremor_reasons_are_net_summaries_and_rms_is_realistic(session):
+    from simulator.scenarios import buea_tremor
+    ev = play_scenario(session, buea_tremor(T0 - 5_000, np.random.default_rng(42)))
+    assert ev.state == "confirmed"
+    assert ev.breakdown["details"]["rms_s"] >= 0.06  # Gaussian 0.1 s picking noise, not a perfect fit
+    last = {h["component"]: h["reason"] for h in ev.score_history}
+    assert last["seismoscopes"].startswith("5 of 5 nearby seismoscopes agree (")
+    assert "Bokwango" in last["seismoscopes"] and "Limbe" not in last["seismoscopes"]
+    assert " consistent reports from " in last["citizens"] and "1 prank rejected" in last["citizens"]
+
+
+def test_scope_records_endpoint_returns_records_attached_to_event(session):
+    from fastapi import HTTPException
+    from backend.app.routers.events import list_scope_records
+    from simulator.scenarios import buea_tremor
+    ev = play_scenario(session, buea_tremor(T0 - 5_000, np.random.default_rng(42)))
+    recs = list_scope_records(event_id=ev.id, session=session)
+    assert sorted(r["scope_id"] for r in recs) == ["SC-01", "SC-02", "SC-04", "SC-05", "SC-06"]
+    assert all(r["peak_displacement_mm"] > 0 and r["check"]["label"] and r["label"] == "SIMULATED" for r in recs)
+    assert len(list_scope_records(event_id=None, limit=200, session=session)) == 5
+    with pytest.raises(HTTPException):
+        list_scope_records(event_id=999, session=session)

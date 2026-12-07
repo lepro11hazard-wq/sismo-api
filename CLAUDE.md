@@ -23,7 +23,8 @@
 
 ## Run locally
 - Terminal 1 (in sismo-api): `uvicorn backend.app.main:app --reload --port 8000`
-- Terminal 2 (in sismo-web): `python -m http.server 8080` then open http://localhost:8080
+- Terminal 2 (in sismo-web): `python serve.py` then open http://localhost:8080 (landing) or http://localhost:8080/dashboard.html
+  (`serve.py` = `http.server` + Range requests, needed to scrub the landing-page video)
 
 ## Deploy (Render)
 - sismo-api: Web Service, build `pip install -r requirements.txt`, start `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`

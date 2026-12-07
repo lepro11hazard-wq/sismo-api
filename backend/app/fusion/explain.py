@@ -39,8 +39,9 @@ def history_entries(old: dict | None, new: dict, reasons: dict, ms: int) -> list
 
 
 def _key_moment(entry: dict) -> bool:
-    """Rejections and stations going offline always keep their own line."""
-    return "rejected" in entry["reason"] or "offline" in entry["reason"]
+    """A station going offline always keeps its own line. (Citizen lines now carry a net summary,
+    rejections included, so they fold like any other change.)"""
+    return "went offline" in entry["reason"]
 
 
 def append_history(history: list[dict], entries: list[dict]) -> list[dict]:
@@ -73,19 +74,23 @@ def instruments_reason(n_stations: int, rms_s: float | None, uncertainty_km: flo
     return f"{n_stations} stations agree on the location (RMS {rms_s:.2f} s)"
 
 
-def scopes_reason(matching: list[str], n_near: int) -> str:
-    if not matching:
-        return "No seismoscope reading matches the predicted intensity"
-    return f"{' and '.join(matching)} displacement matches the predicted intensity ({len(matching)} of {n_near} nearby)"
+def scopes_reason(matching_names: list[str], n_near: int) -> str:
+    """E.g. '5 of 5 nearby seismoscopes agree (Bokwango, Molyko, Ekona, Muea, Tiko)'."""
+    if not matching_names:
+        return "No nearby seismoscope reading matches the predicted intensity"
+    verb = "agrees" if len(matching_names) == 1 else "agree"
+    return f"{len(matching_names)} of {_n(n_near, 'nearby seismoscope')} {verb} ({', '.join(matching_names)})"
 
 
-def citizens_reason(n_consistent: int, n_quarters: int, newly_rejected: list[dict]) -> str:
-    if newly_rejected:
-        r = newly_rejected[0]
-        more = f" (+{len(newly_rejected) - 1} more)" if len(newly_rejected) > 1 else ""
-        return (f"Report from {r['quarter']} (MMI {roman(r['mmi'])}) rejected: "
-                f"{round(r['residual'])} levels above the predicted intensity{more}")
-    return f"{_n(n_consistent, 'consistent report')} from {_n(n_quarters, 'quarter')}"
+def citizens_reason(n_consistent: int, n_quarters: int, n_rejected: int = 0, n_merged: int = 0) -> str:
+    """Net summary of the citizen evidence, e.g.
+    '41 consistent reports from 6 quarters · 1 prank rejected · 2 duplicates merged'."""
+    parts = [f"{_n(n_consistent, 'consistent report')} from {_n(n_quarters, 'quarter')}"]
+    if n_rejected:
+        parts.append(f"{_n(n_rejected, 'prank')} rejected")
+    if n_merged:
+        parts.append(f"{_n(n_merged, 'duplicate')} merged")
+    return " · ".join(parts)
 
 
 def _n(count: int, noun: str) -> str:

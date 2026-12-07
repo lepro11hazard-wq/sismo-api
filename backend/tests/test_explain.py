@@ -39,12 +39,16 @@ def test_append_history_score_is_running_total_in_timeline_order():
         ("instruments", 39, 39), ("citizens", 9, 48), ("coherence", 7, 55)]
 
 
-def test_append_history_never_merges_rejections_or_offline():
-    h = [{"ms": 0, "score": 20, "delta": 5, "component": "citizens", "reason": "a"}]
-    h = ex.append_history(h, [{"ms": 1_000, "score": 18, "delta": -2, "component": "citizens",
-                               "reason": "Report from Limbe rejected"}])
-    h = ex.append_history(h, [{"ms": 2_000, "score": 19, "delta": 1, "component": "citizens", "reason": "b"}])
-    assert [x["delta"] for x in h] == [5, -2, 1]
+def test_append_history_never_merges_offline_but_folds_citizen_summaries():
+    h = [{"ms": 0, "score": 40, "delta": 40, "component": "instruments", "reason": "a"}]
+    h = ex.append_history(h, [{"ms": 1_000, "score": 38, "delta": -2, "component": "instruments",
+                               "reason": "Station BAK went offline; location uncertainty grew to 7 km"}])
+    h = ex.append_history(h, [{"ms": 2_000, "score": 39, "delta": 1, "component": "instruments", "reason": "b"}])
+    assert [x["delta"] for x in h] == [40, -2, 1]
+    c = [{"ms": 0, "score": 20, "delta": 20, "component": "citizens", "reason": "20 consistent reports from 4 quarters"}]
+    c = ex.append_history(c, [{"ms": 1_000, "score": 29, "delta": 9, "component": "citizens",
+                               "reason": "41 consistent reports from 6 quarters · 1 prank rejected"}])
+    assert len(c) == 1 and c[0]["delta"] == 29 and c[0]["reason"].endswith("1 prank rejected")
 
 
 def test_append_history_folds_interleaved_wobbles_and_drops_zero():
@@ -57,11 +61,13 @@ def test_append_history_folds_interleaved_wobbles_and_drops_zero():
 def test_reason_texts_are_plain_english():
     assert ex.instruments_reason(3, 0.18, 2.1, []) == "3 stations agree on the location (RMS 0.18 s)"
     assert ex.instruments_reason(5, 0.1, 6.2, ["BAK"]) == "Station BAK went offline; location uncertainty grew to 6 km"
-    assert ex.scopes_reason(["SC-01 Bokwango"], 3) == "SC-01 Bokwango displacement matches the predicted intensity (1 of 3 nearby)"
-    assert ex.citizens_reason(21, 4, []) == "21 consistent reports from 4 quarters"
-    rej = [{"quarter": "Limbe", "mmi": 6, "residual": 2.8}]
-    assert ex.citizens_reason(21, 4, rej) == "Report from Limbe (MMI VI) rejected: 3 levels above the predicted intensity"
-    assert ex.citizens_reason(1, 1, []) == "1 consistent report from 1 quarter"
+    assert ex.scopes_reason(["Bokwango", "Molyko", "Ekona", "Muea", "Tiko"], 5) ==         "5 of 5 nearby seismoscopes agree (Bokwango, Molyko, Ekona, Muea, Tiko)"
+    assert ex.scopes_reason(["Bokwango"], 3) == "1 of 3 nearby seismoscopes agrees (Bokwango)"
+    assert ex.scopes_reason([], 2) == "No nearby seismoscope reading matches the predicted intensity"
+    assert ex.citizens_reason(21, 4) == "21 consistent reports from 4 quarters"
+    assert ex.citizens_reason(41, 6, 1) == "41 consistent reports from 6 quarters · 1 prank rejected"
+    assert ex.citizens_reason(41, 6, 2, 2) == "41 consistent reports from 6 quarters · 2 pranks rejected · 2 duplicates merged"
+    assert ex.citizens_reason(1, 1) == "1 consistent report from 1 quarter"
     assert ex.coherence_reason(0.62) == "Felt reports fit the expected fall-off with distance (average miss 0.6 MMI)"
 
 

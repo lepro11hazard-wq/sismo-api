@@ -86,14 +86,20 @@ def _heartbeats(start_ms: int, stations: list[dict], times: list[float]) -> list
     ]
 
 
+PICK_NOISE_S = 0.1  # SIMULATED picking error, 1 sigma
+
+
 def _picks(ev: dict, origin_t: float, stations: list[dict], rng) -> list[Action]:
-    """P and S picks at every station, with +/-0.1 s timing noise."""
+    """P and S picks at every station, with picking noise: Gaussian, sigma 0.1 s (clipped at 3 sigma).
+
+    Uniform +/-0.1 s noise has a sigma of only 0.058 s, and the grid search absorbs part of it,
+    which gave an unrealistically perfect RMS of ~0.04 s."""
     out = []
     vs = config.P_VELOCITY_KMS / config.VP_VS_RATIO
     for s in stations:
         r = hypo_km(s["lat"], s["lon"], ev)
         for phase, v in (("P", config.P_VELOCITY_KMS), ("S", vs)):
-            travel = r / v + rng.uniform(-0.1, 0.1)
+            travel = r / v + float(np.clip(rng.normal(0, PICK_NOISE_S), -3 * PICK_NOISE_S, 3 * PICK_NOISE_S))
             pick = {
                 "station_code": s["code"],
                 "phase": phase,

@@ -13,7 +13,7 @@ The frontend lives in the separate `sismo-web` repo. This API does **not** serve
 |---|---|
 | All ingest endpoints (picks, heartbeat, seismoscope JSON + CSV, reports, sensor trigger) | SMS / USSD endpoints, `/lowband` (M4) |
 | Fusion engine runs on every input: normalize, associate, locate, intensity check, filters, confidence, explain, trust | Alert approval `POST /api/events/{id}/approve`, quarter-head SMS (M5) |
-| `GET /api/events`, `/api/events/{id}` (with linked inputs), `/api/events/{id}/explain`, `/api/stations`, `/api/reports` | |
+| `GET /api/events`, `/api/events/{id}` (with linked inputs), `/api/events/{id}/explain`, `/api/stations`, `/api/reports`, `/api/seismoscopes/records?event_id=` | |
 | WebSocket `/ws/live`: `event_upsert`, `report`, `station_status`, `pick`, `scope`, `story_step`, `analyst_notification`, `reset` | |
 | Story mode: `POST /api/demo/play` (6 steps, ~8 s each), `POST /api/demo/step`, `POST /api/demo/reset`, `GET /api/demo/state` | |
 | `POST /api/demo/{scenario}` plays a scenario inside the API | |
@@ -27,15 +27,17 @@ Story mode plays `buea_tremor` as six steps. Fusion is paused while the raw inpu
 5. Confidence changes: seismoscopes are added (probable 59), then reports (confirmed 95).
 6. Analyst notified: an `analyst_notification` is sent. No alert is ever sent automatically.
 
+"Why this score" lines are net summaries, e.g. "5 of 5 nearby seismoscopes agree (Bokwango, Molyko, Ekona, Muea, Tiko)" and "45 consistent reports from 6 quarters · 1 prank rejected · 2 duplicates merged". Simulated picks carry Gaussian timing noise (σ 0.1 s), so the location RMS is about 0.07 s, not a perfect fit.
+
 Gaps & conflicts at the end: "SC-03 Limbe did not trigger (expected MMI III)" and "2 reports timed before the event started".
 
 Scenario outcomes (speed 1):
 
 | Scenario | Result |
 |---|---|
-| `buea_tremor` | `confirmed` 95/100 at 4.185 N 9.270 E (±5.6 km), Limbe prank `rejected`, 2 duplicates `merged`, alert `pending_approval` |
+| `buea_tremor` | `confirmed` 96/100 at 4.185 N 9.265 E (±5.6 km), Limbe prank `rejected`, 2 duplicates `merged`, alert `pending_approval` |
 | `prank_flood` | `unverified_crowd` 9/100, 18 of 30 merged, conflict "3 people report ash; no instrument signal", no alert |
-| `station_down` | BAK offline, zone ±5.6 → ±6.9 km, `confirmed` 92/100 (−3 instruments), issue "BAK offline for 4 min" |
+| `station_down` | BAK offline, zone ±5.6 → ±7.6 km, `confirmed` 93/100 (−3 instruments), issue "BAK offline for 4 min" |
 | `truck_noise` | no event; the lone MAL trigger is logged as noise |
 
 ## Run locally (Windows PowerShell)
@@ -60,7 +62,7 @@ python simulator/simulate.py buea_tremor --speed 1 --reset
 
 `--speed 10` plays the ~90 s scenario in ~9 s. `--reset` clears the database first.
 
-Or drive the dashboard: start `sismo-web` (`python -m http.server 8080` in that folder), open http://localhost:8080 and press **Play event**.
+Or drive the dashboard: start `sismo-web` (`python serve.py` in that folder), open http://localhost:8080 and click **Play the live event**, or open http://localhost:8080/dashboard.html and press **Play event**.
 
 Run the tests:
 
@@ -117,14 +119,14 @@ Deploy the API first, because the frontend needs its URL. Checked: `requirements
 1. Back in the sismo-api service: **Environment**, set `FRONTEND_URL` to the static site URL with no trailing slash.
    To keep local development working against the deployed API too, use a comma-separated list: `https://sismo-web-cd34.onrender.com,http://localhost:8080`.
 2. **Save, rebuild, and deploy**.
-3. Open the static site, wait for the `live` chip at the top right, then press **Play event**.
+3. Open the static site and click **Play the live event** (or open `/dashboard.html`, wait for the `live` chip, and press **Play event**).
 
 ### Notes
 
 - Free web services sleep after 15 min idle. The first request takes about 50 s to wake the service.
 - SQLite lives on the service's temporary disk, so a restart or redeploy empties it. Stations are reseeded on start. Open the site 2 minutes before the pitch and press Play to rebuild the data.
 - Each push to `main` redeploys both services (Auto-Deploy is on by default).
-- After changing frontend files, bump `?v=` in `index.html` so browsers fetch the new files.
+- After changing frontend files, bump `?v=` in `dashboard.html` so browsers fetch the new files.
 
 ## Layout
 

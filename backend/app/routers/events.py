@@ -1,5 +1,6 @@
 """Read endpoints: events (with linked inputs and explanation), stations, quarters, seismoscopes.
 
+GET /api/seismoscopes/records?event_id= restores the map after a reload.
 /api/events/{id}/approve and the /lowband feed arrive in M4/M5.
 """
 
@@ -7,8 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
 from ..db import get_session
-from ..models import Event, Report, Station
-from ..serialize import event_json, station_json
+from ..models import Event, Report, SeismoscopeRecord, Station
+from ..serialize import event_json, scope_json, station_json
 from ..util import load_data
 
 router = APIRouter(prefix="/api", tags=["events"])
@@ -73,6 +74,24 @@ def list_stations(session: Session = Depends(get_session)) -> list[dict]:
 @router.get("/quarters")
 def list_quarters() -> dict:
     return load_data("quarters.json")
+
+
+@router.get("/seismoscopes/records")
+def list_scope_records(event_id: int | None = None, limit: int = 200,
+                       session: Session = Depends(get_session)) -> list[dict]:
+    """Seismoscope records, newest first. With event_id: only the records fusion attached to that
+    event, each with its intensity check (mmi, predicted_mmi, label). All SIMULATED in the demo."""
+    if event_id is None:
+        rows = session.exec(select(SeismoscopeRecord).order_by(SeismoscopeRecord.recorded_ms.desc()).limit(limit)).all()
+        return [scope_json(r) for r in rows]
+    event = _event_or_404(session, event_id)
+    checks = {c["id"]: c for c in ((event.breakdown or {}).get("details") or {}).get("scopes", [])}
+    if not checks:
+        return []
+    rows = session.exec(select(SeismoscopeRecord).where(SeismoscopeRecord.id.in_(list(checks)))).all()
+    keep = ("mmi", "predicted_mmi", "residual", "label", "distance_km")
+    return [{**scope_json(r), "check": {k: checks[r.id].get(k) for k in keep}}
+            for r in sorted(rows, key=lambda r: r.recorded_ms)]
 
 
 @router.get("/seismoscopes")
