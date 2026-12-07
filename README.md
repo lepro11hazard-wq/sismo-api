@@ -80,13 +80,51 @@ curl.exe -X POST http://localhost:8000/api/seismoscope/upload -H "Content-Type: 
 
 See `.env.example`. `FRONTEND_URL` takes a comma-separated list of allowed origins, for example `http://localhost:8080,https://sismo-web.onrender.com`.
 
-## Deploy on Render (Web Service)
+## Deploy on Render
 
-- Build command: `pip install -r requirements.txt`
-- Start command: `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`
-- Environment: `FRONTEND_URL`, `AT_USERNAME`, `AT_API_KEY`, `ANALYST_TOKEN`, `PYTHON_VERSION=3.11.9`.
-- Order: deploy the backend first. Put its URL in `sismo-web/js/config.js`, deploy the frontend, then set the backend's `FRONTEND_URL` to the frontend URL.
-- Free web services sleep after 15 min idle and lose SQLite on restart. Open the site 2 minutes before the pitch and press Play to rebuild the data.
+Deploy the API first, because the frontend needs its URL. Checked: `requirements.txt` installs on Python 3.11.9, all tests pass there, and the start command below serves the API with CORS limited to `FRONTEND_URL`.
+
+### 1. sismo-api as a Web Service
+
+1. Render dashboard: **New + > Web Service**, then connect the `sismo-api` GitHub repo.
+2. Fill in:
+   - Language: **Python 3**
+   - Branch: `main`
+   - Root Directory: leave empty
+   - Build Command: `pip install -r requirements.txt`
+   - Start Command: `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`
+   - Instance Type: **Free**
+3. **Environment Variables**:
+   - `PYTHON_VERSION` = `3.11.9` (`.python-version` says the same; this makes it explicit)
+   - `FRONTEND_URL` = `http://localhost:8080` for now. You change it in step 3.
+   - `ANALYST_TOKEN`, `AT_USERNAME`, `AT_API_KEY` can stay empty until M4/M5.
+4. **Advanced > Health Check Path**: `/`
+5. Click **Deploy Web Service**. When the log shows `Uvicorn running`, copy the URL at the top of the page (for example `https://sismo-api-ab12.onrender.com`).
+6. Check it: open `<that URL>/` (you should get `"status":"ok"`) and `<that URL>/docs`.
+
+### 2. sismo-web as a Static Site
+
+1. In the `sismo-web` repo, open `js/config.js` and replace `PROD_API_BASE` with the URL from step 1.5 (https, no trailing slash). Commit and push.
+2. Render: **New + > Static Site**, then connect the `sismo-web` repo.
+   - Branch: `main`
+   - Root Directory: leave empty
+   - Build Command: leave empty (if Render insists, use `echo static`)
+   - Publish Directory: `.`
+3. Click **Deploy Static Site** and copy its URL (for example `https://sismo-web-cd34.onrender.com`).
+
+### 3. Allow the frontend in CORS
+
+1. Back in the sismo-api service: **Environment**, set `FRONTEND_URL` to the static site URL with no trailing slash.
+   To keep local development working against the deployed API too, use a comma-separated list: `https://sismo-web-cd34.onrender.com,http://localhost:8080`.
+2. **Save, rebuild, and deploy**.
+3. Open the static site, wait for the `live` chip at the top right, then press **Play event**.
+
+### Notes
+
+- Free web services sleep after 15 min idle. The first request takes about 50 s to wake the service.
+- SQLite lives on the service's temporary disk, so a restart or redeploy empties it. Stations are reseeded on start. Open the site 2 minutes before the pitch and press Play to rebuild the data.
+- Each push to `main` redeploys both services (Auto-Deploy is on by default).
+- After changing frontend files, bump `?v=` in `index.html` so browsers fetch the new files.
 
 ## Layout
 
