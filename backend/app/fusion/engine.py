@@ -14,8 +14,13 @@ On each run we look at everything stored, in this order:
   9. trust          - reporter trust from their accepted/rejected history.
 Reports that no instrument event explains can still form a crowd-only event.
 The run is deterministic: running it twice on the same data changes nothing.
+
+Story mode can pause the engine (inputs are stored and shown but not fused)
+and can run it on a subset of sources (picks only, then picks + scopes, then
+everything) so the audience sees the score build up step by step.
 """
 
+import json
 import logging
 import math
 from dataclasses import dataclass, field
@@ -31,6 +36,18 @@ from . import associate, confidence, explain, filters, intensity, locate, normal
 log = logging.getLogger("sismo.engine")
 _logged_noise: set[int] = set()
 
+ALL_SOURCES = ("picks", "scopes", "reports")
+
+
+@dataclass
+class Gate:
+    """Who may run the engine after an input. Story mode pauses it and holds notifications."""
+    paused: bool = False
+    hold_notifications: bool = False
+
+
+GATE = Gate()
+
 
 @dataclass
 class Ctx:
@@ -43,6 +60,7 @@ class Ctx:
     trust: dict[str, float]
     merges: dict[int, dict]
     newly_offline: list[str]
+    stations_changed: list[str]
     assigned: dict[int, int] = field(default_factory=dict)  # report id -> event id
     notifications: list[dict] = field(default_factory=list)
 
@@ -83,21 +101,24 @@ def _filter_view(r: Report) -> dict:
             "received_ms": r.received_ms, "visible_signs": r.visible_signs}
 
 
-def load_context(session: Session, now: int | None) -> Ctx:
+def load_context(session: Session, now: int | None, sources: tuple[str, ...] = ALL_SOURCES) -> Ctx:
+    """Load stations, health and the chosen sources; normalize reports and find merges."""
     clock = data_clock(session, now)
     stations = session.exec(select(Station)).all()
+    before = {s.code: s.status for s in stations}
     newly_offline = update_station_health(stations, clock)
-    reports = session.exec(select(Report).order_by(Report.id)).all()
+    reports = session.exec(select(Report).order_by(Report.id)).all() if "reports" in sources else []
     normalize_reports(reports)
     return Ctx(
         clock=clock,
         stations={s.code: s for s in stations},
-        p_picks=session.exec(select(SeismicPick).where(SeismicPick.phase == "P")).all(),
-        scopes=session.exec(select(SeismoscopeRecord)).all(),
+        p_picks=session.exec(select(SeismicPick).where(SeismicPick.phase == "P")).all() if "picks" in sources else [],
+        scopes=session.exec(select(SeismoscopeRecord)).all() if "scopes" in sources else [],
         reports=reports,
         trust={r.phone_hash: r.trust for r in session.exec(select(Reporter)).all()},
         merges=filters.find_merges([_filter_view(r) for r in reports]),
         newly_offline=newly_offline,
+        stations_changed=[s.code for s in stations if before[s.code] != s.status],
     )
 
 
@@ -185,7 +206,22 @@ def check_scopes(ctx: Ctx, ev: dict) -> dict:
                     "distance_km": round(locate.distance_km(rec.lat, rec.lon, ev["lat"], ev["lon"]), 1),
                     "simulated": rec.simulated})
     near = [s for s in out if s["distance_km"] <= config.SCOPE_RADIUS_KM]
-    return {"records": out, "near": near, "matching": [s for s in near if s["label"] == "consistent"]}
+    return {"records": out, "near": near, "matching": [s for s in near if s["label"] == "consistent"],
+            "silent": silent_scopes(ev, {s["scope_id"] for s in out}) if ctx.scopes else []}
+
+
+def silent_scopes(ev: dict, triggered: set[str]) -> list[tuple[str, str, int]]:
+    """Seismoscopes within 25 km that should have recorded shaking (predicted MMI >= III) but sent nothing."""
+    out = []
+    for s in load_data("seismoscopes.json")["seismoscopes"]:
+        if s["scope_id"] in triggered:
+            continue
+        if locate.distance_km(s["lat"], s["lon"], ev["lat"], ev["lon"]) > config.SCOPE_RADIUS_KM:
+            continue
+        pred = intensity.predicted_mmi(intensity.hypocentral_km(s["lat"], s["lon"], ev), ev["magnitude_est"] or 0)
+        if pred >= config.SCOPE_EXPECTED_MMI:
+            out.append((s["scope_id"], s["name"], int(round(pred))))
+    return out
 
 
 # --- 6: attach and check reports -------------------------------------------------------
@@ -331,6 +367,7 @@ def instrument_issues(ctx: Ctx, ev: dict, scopes: dict, judged: list[dict], cp: 
         crowd_median_residual=median(cp["residuals"]) if cp["residuals"] else None,
         scope_conflicts=[(s["scope_id"], s["name"]) for s in scopes["records"]
                          if abs(s["residual"]) >= config.SCOPE_CONFLICT_LEVELS],
+        silent_scopes=scopes["silent"],
         unsupported_signs={},
         too_early_ids=[j["report"].id for j in judged if j["label"] == "too_early"],
     )
@@ -429,7 +466,7 @@ def score_crowd_event(session: Session, ctx: Ctx, events: list[Event], used: set
     issues = explain.evidence_issues(
         crowd_only=True, scopes_triggered_near=0, n_online_stations=n_online(ctx), silent_quarters=[],
         offline_stations=offline_stations(ctx), crowd_median_residual=None, scope_conflicts=[],
-        unsupported_signs=people, too_early_ids=[])
+        silent_scopes=[], unsupported_signs=people, too_early_ids=[])
     quarters = {r.quarter for r in reps if r.quarter}
     reasons = {"citizens": f"{len(reps)} reports from {len(quarters)} quarters with no instrument signal"}
     details = {"kind": "crowd", "method": "centroid", "stations": [], "rms_s": None, "visible_signs": signs}
@@ -460,21 +497,43 @@ def update_trust(session: Session, ctx: Ctx, events: list[Event]) -> None:
 
 # --- entry point ----------------------------------------------------------------------------
 
-def run_after_input(session: Session) -> dict | None:
-    """Called by every ingest endpoint after its input is committed. A fusion error never loses the input."""
+def run_after_input(session: Session, sources: tuple[str, ...] = ALL_SOURCES) -> dict | None:
+    """Called after an input is committed (unless Story mode paused fusion). Errors never lose the input."""
+    if GATE.paused:
+        return None
+    return run_safely(session, sources)
+
+
+def run_safely(session: Session, sources: tuple[str, ...] = ALL_SOURCES) -> dict | None:
     try:
-        return run(session)
+        return run(session, sources=sources)
     except Exception:  # noqa: BLE001 - logged; the stored input stays stored
         session.rollback()
         log.exception("fusion engine failed")
         return None
 
 
-def run(session: Session, now_ms: int | None = None) -> dict:
-    """Run the whole pipeline once and commit. Returns ids touched, noise picks and notifications."""
-    ctx = load_context(session, now_ms)
+REPORT_KEYS = ("status", "reason", "event_id", "weight", "mmi", "lat", "lon", "quarter")
+
+
+def _report_sig(r: Report) -> tuple:
+    return tuple(getattr(r, k) for k in REPORT_KEYS)
+
+
+def _event_sig(e: Event) -> str:
+    return json.dumps(e.model_dump(exclude={"updated_ms"}), sort_keys=True, default=str)
+
+
+def run(session: Session, now_ms: int | None = None, sources: tuple[str, ...] = ALL_SOURCES) -> dict:
+    """Run the pipeline once on the chosen sources and commit.
+
+    Returns what changed (so only that is broadcast), noise picks and analyst notifications.
+    """
+    reports_before = {r.id: _report_sig(r) for r in session.exec(select(Report)).all()} if "reports" in sources else {}
+    ctx = load_context(session, now_ms, sources)
     noise = log_noise(ctx)
     events = session.exec(select(Event).order_by(Event.id)).all()
+    events_before = {e.id: _event_sig(e) for e in events}
     used: set[int] = set()
     views = [_pick_view(p, ctx.stations[p.station_code]) for p in ctx.p_picks]
     for cluster in associate.pick_clusters(views):
@@ -486,6 +545,9 @@ def run(session: Session, now_ms: int | None = None) -> dict:
     apply_merges(ctx)
     release_unassigned(ctx)
     update_trust(session, ctx, events)
+    events_changed = sorted(e.id for e in events if events_before.get(e.id) != _event_sig(e))
+    reports_changed = sorted(r.id for r in ctx.reports if reports_before.get(r.id) != _report_sig(r))
     session.commit()
-    return {"events": sorted(used), "noise_pick_ids": noise, "notifications": ctx.notifications,
-            "stations_offline": ctx.newly_offline}
+    return {"events": sorted(used), "events_changed": events_changed, "reports_changed": reports_changed,
+            "stations_changed": ctx.stations_changed, "noise_pick_ids": noise,
+            "notifications": ctx.notifications, "stations_offline": ctx.newly_offline}

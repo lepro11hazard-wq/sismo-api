@@ -106,9 +106,15 @@ def _picks(ev: dict, origin_t: float, stations: list[dict], rng) -> list[Action]
     return out
 
 
+SILENT_SCOPES = {"SC-03"}  # Limbe stays silent in the Buea tremor: shows a "missing" evidence issue
+
+
 def _scopes(ev: dict, origin_t: float, rng) -> list[Action]:
-    """Records from the 3 seismoscopes nearest the epicenter."""
-    scopes = sorted(load_data("seismoscopes.json")["seismoscopes"], key=lambda s: hypo_km(s["lat"], s["lon"], ev))[:3]
+    """Records from every seismoscope within 25 km, nearest first, except the silent SC-03 Limbe."""
+    scopes = sorted(
+        (s for s in load_data("seismoscopes.json")["seismoscopes"]
+         if s["scope_id"] not in SILENT_SCOPES and distance_km(s["lat"], s["lon"], ev["lat"], ev["lon"]) <= 25),
+        key=lambda s: hypo_km(s["lat"], s["lon"], ev))
     out = []
     for i, s in enumerate(scopes):
         mmi = int(round(predicted_mmi(hypo_km(s["lat"], s["lon"], ev), ev["mag"])))
@@ -119,7 +125,7 @@ def _scopes(ev: dict, origin_t: float, rng) -> list[Action]:
             "recorded_ms": ev["origin_ms"] + 3000,
             "simulated": True,
         }
-        out.append(Action(origin_t + 10 + 4 * i, "/api/seismoscope", rec, f"scope {s['scope_id']}"))
+        out.append(Action(origin_t + 10 + 3 * i, "/api/seismoscope", rec, f"scope {s['scope_id']}"))
     return out
 
 
@@ -150,12 +156,13 @@ def _citizen_report(ev: dict, quarter: dict, source: str, rng) -> tuple[dict, in
 
 
 def _reports(ev: dict, origin_t: float, rng) -> list[Action]:
-    """45 felt reports, 3 of them offline-synced (arrive late), 2 duplicates and 1 prank."""
+    """45 felt reports (web, SMS, USSD), 3 offline-synced, 2 duplicates, 1 prank, 2 with a clock before the event."""
     quarters = {q["name"]: q for q in load_data("quarters.json")["quarters"]}
     out, payloads = [], []
     for i in range(45):
         q = quarters[BUEA_QUARTERS[i % len(BUEA_QUARTERS)]]
-        p, delay = _citizen_report(ev, q, "web" if i % 3 else "sms", rng)
+        source = "web" if i % 3 else ("ussd" if i % 6 == 0 else "sms")
+        p, delay = _citizen_report(ev, q, source, rng)
         late = i in LATE_REPORTS  # offline-synced: device time early, received at the end
         if late:  # felt early, phone was offline, synced ~1 min later
             p["device_ms"] = ev["origin_ms"] + int(rng.uniform(10, 30) * 1000)
@@ -170,6 +177,13 @@ def _reports(ev: dict, origin_t: float, rng) -> list[Action]:
         "device_ms": ev["origin_ms"] + 35_000, "simulated": True,
     }
     out.append(Action(origin_t + 35, "/api/reports", prank, "report (prank)"))
+    for k, (quarter, before_s) in enumerate((("Molyko", 90), ("Great Soppo", 150))):
+        # Phone clock wrong: says it was felt before the event began -> flagged, shows a "conflict" issue
+        early = {
+            "source": "web", "phone": fake_phone(rng), "device_id": f"dev-clock{k}", "quarter": quarter,
+            "answers": answers_for_mmi(4), "device_ms": ev["origin_ms"] - before_s * 1000, "simulated": True,
+        }
+        out.append(Action(origin_t + 25 + 20 * k, "/api/reports", early, "report (clock before event)"))
     return out
 
 

@@ -8,6 +8,7 @@ from sqlmodel import Session, select
 
 from ..db import get_session
 from ..models import Event, Report, Station
+from ..serialize import event_json, station_json
 from ..util import load_data
 
 router = APIRouter(prefix="/api", tags=["events"])
@@ -23,17 +24,10 @@ def _event_or_404(session: Session, event_id: int) -> Event:
     return event
 
 
-def _event_json(e: Event) -> dict:
-    out = e.model_dump()
-    out["label"] = "SIMULATED" if e.simulated else None
-    out["magnitude_label"] = "approximate"
-    return out
-
-
 @router.get("/events")
 def list_events(session: Session = Depends(get_session)) -> list[dict]:
     rows = session.exec(select(Event).order_by(Event.updated_ms.desc())).all()
-    return [_event_json(r) for r in rows]
+    return [event_json(r) for r in rows]
 
 
 @router.get("/events/{event_id}")
@@ -43,7 +37,7 @@ def get_event(event_id: int, session: Session = Depends(get_session)) -> dict:
     reports = session.exec(select(Report).where(Report.event_id == event_id).order_by(Report.id)).all()
     details = (event.breakdown or {}).get("details") or {}
     return {
-        **_event_json(event),
+        **event_json(event),
         "linked": {
             "stations": details.get("stations", []),
             "seismoscopes": details.get("scopes", []),
@@ -73,7 +67,7 @@ def explain_event(event_id: int, session: Session = Depends(get_session)) -> dic
 def list_stations(session: Session = Depends(get_session)) -> list[dict]:
     """Stations with health. Every station is SIMULATED in this prototype."""
     rows = session.exec(select(Station).order_by(Station.code)).all()
-    return [{**r.model_dump(), "label": "SIMULATED" if r.simulated else None} for r in rows]
+    return [station_json(r) for r in rows]
 
 
 @router.get("/quarters")

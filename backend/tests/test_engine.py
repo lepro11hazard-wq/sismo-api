@@ -201,6 +201,45 @@ def test_report_before_origin_is_flagged(session):
     assert any(i["text"] == "1 reports timed before the event started" for i in ev.evidence_issues)
 
 
+def test_silent_seismoscope_within_25km_is_a_missing_issue(session):
+    full_tremor(session)  # SC-01, SC-02, SC-05 record; SC-03 Limbe stays silent
+    engine.run(session, now_ms=T0 + 60_000)
+    texts = [i["text"] for i in only_event(session).evidence_issues]
+    assert "SC-03 Limbe did not trigger (expected MMI III)" in texts
+
+
+def test_sources_limit_what_the_engine_fuses(session):
+    full_tremor(session)
+    engine.run(session, now_ms=T0 + 60_000, sources=("picks",))
+    ev = only_event(session)
+    assert ev.breakdown["seismoscopes"] == 0 and ev.breakdown["citizens"] == 0
+    assert {r.status for r in session.exec(select(Report)).all()} == {"pending"}
+    engine.run(session, now_ms=T0 + 60_000, sources=("picks", "scopes"))
+    assert only_event(session).breakdown["seismoscopes"] == 20
+    engine.run(session, now_ms=T0 + 60_000)
+    assert only_event(session).state == "confirmed"
+
+
+def test_run_reports_what_changed(session):
+    full_tremor(session)
+    out = engine.run(session, now_ms=T0 + 60_000)
+    assert out["events_changed"] == [1]
+    assert len(out["reports_changed"]) == 30
+    out = engine.run(session, now_ms=T0 + 60_000)  # trust settles: weights change, statuses do not
+    out = engine.run(session, now_ms=T0 + 60_000)
+    assert out["events_changed"] == [] and out["reports_changed"] == []
+
+
+def test_paused_gate_skips_fusion(session):
+    full_tremor(session)
+    engine.GATE.paused = True
+    try:
+        assert engine.run_after_input(session) is None
+        assert session.exec(select(Event)).all() == []
+    finally:
+        engine.GATE.paused = False
+
+
 def test_engine_is_idempotent_once_trust_has_settled(session):
     full_tremor(session)
     engine.run(session, now_ms=T0 + 60_000)  # first run raises trust of confirmed reporters

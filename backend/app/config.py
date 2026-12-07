@@ -29,7 +29,7 @@ _load_dotenv(ROOT_DIR / ".env")
 # --- Environment settings ---------------------------------------------------
 DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{(ROOT_DIR / 'sismo.db').as_posix()}")
 # Comma-separated list of allowed frontend origins for CORS.
-FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:8080")
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:8080,http://127.0.0.1:8080")
 ANALYST_TOKEN = os.getenv("ANALYST_TOKEN", "")
 AT_USERNAME = os.getenv("AT_USERNAME", "sandbox")
 AT_API_KEY = os.getenv("AT_API_KEY", "")
@@ -128,6 +128,7 @@ RMS_GOOD_S = 0.2  # ASSUMPTION - validate with geophysicist
 RMS_PENALTY_ABOVE_S = 0.3  # ASSUMPTION - validate with geophysicist
 RMS_PENALTY_PER_S = 50  # points lost per second of RMS above 0.3 s. ASSUMPTION - validate with geophysicist
 INSTRUMENT_ONLY_AFTER_S = 5 * 60  # ASSUMPTION - validate with geophysicist
+SCOPE_EXPECTED_MMI = 3  # a scope within 25 km should record predicted MMI >= III. ASSUMPTION - validate with geophysicist
 
 # --- Explainability (PRD 8.8) -----------------------------------------------
 POPULATED_QUARTER_RADIUS_KM = 10  # ASSUMPTION - validate with geophysicist

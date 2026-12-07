@@ -7,14 +7,27 @@ The frontend lives in the separate `sismo-web` repo. This API does **not** serve
 
 > All station feeds, seismoscope records and simulator reports are **SIMULATED**. Each row carries `simulated: true`.
 
-## Status: milestone M2
+## Status: milestone M3
 
 | Works | Not yet |
 |---|---|
-| All ingest endpoints (picks, heartbeat, seismoscope JSON + CSV, reports, sensor trigger) | WebSocket `/ws/live`, Story mode, `story_step` / `analyst_notification` broadcast (M3) |
-| Fusion engine runs on every input: normalize, associate, locate, intensity check, filters, confidence, explain, trust | SMS / USSD endpoints, `/lowband` (M4) |
-| `GET /api/events`, `/api/events/{id}` (with linked inputs), `/api/events/{id}/explain` | Alert approval, `POST /api/demo/{scenario}` (M5) |
-| Scenarios: `buea_tremor`, `prank_flood`, `station_down`, `truck_noise` | |
+| All ingest endpoints (picks, heartbeat, seismoscope JSON + CSV, reports, sensor trigger) | SMS / USSD endpoints, `/lowband` (M4) |
+| Fusion engine runs on every input: normalize, associate, locate, intensity check, filters, confidence, explain, trust | Alert approval `POST /api/events/{id}/approve`, quarter-head SMS (M5) |
+| `GET /api/events`, `/api/events/{id}` (with linked inputs), `/api/events/{id}/explain`, `/api/stations`, `/api/reports` | |
+| WebSocket `/ws/live`: `event_upsert`, `report`, `station_status`, `pick`, `scope`, `story_step`, `analyst_notification`, `reset` | |
+| Story mode: `POST /api/demo/play` (6 steps, ~8 s each), `POST /api/demo/step`, `POST /api/demo/reset`, `GET /api/demo/state` | |
+| `POST /api/demo/{scenario}` plays a scenario inside the API | |
+
+Story mode plays `buea_tremor` as six steps. Fusion is paused while the raw inputs arrive, so the audience sees them first:
+
+1. Station detects vibration: heartbeats, then picks, with EKT first.
+2. Seismoscope records displacement: SC-01 Bokwango first. SC-03 Limbe stays silent.
+3. Residents report: web, SMS and USSD reports, including the Limbe prank and 2 phones with a wrong clock.
+4. Fusion correlates: picks only. The event zone appears (candidate 39).
+5. Confidence changes: seismoscopes are added (probable 59), then reports (confirmed 95).
+6. Analyst notified: an `analyst_notification` is sent. No alert is ever sent automatically.
+
+Gaps & conflicts at the end: "SC-03 Limbe did not trigger (expected MMI III)" and "2 reports timed before the event started".
 
 Scenario outcomes (speed 1):
 
@@ -47,6 +60,8 @@ python simulator/simulate.py buea_tremor --speed 1 --reset
 
 `--speed 10` plays the ~90 s scenario in ~9 s. `--reset` clears the database first.
 
+Or drive the dashboard: start `sismo-web` (`python -m http.server 8080` in that folder), open http://localhost:8080 and press **Play event**.
+
 Run the tests:
 
 ```powershell
@@ -76,7 +91,11 @@ See `.env.example`. `FRONTEND_URL` takes a comma-separated list of allowed origi
 ## Layout
 
 ```
-backend/app/main.py        FastAPI app, CORS, routers
+backend/app/main.py        FastAPI app, CORS, routers, /ws/live, sweeper
+backend/app/ingest.py      store an input, broadcast it, run fusion, broadcast changes
+backend/app/realtime.py    WebSocket hub (one ordered queue)
+backend/app/demo_runner.py Story mode and in-process scenarios
+backend/app/serialize.py   JSON shapes for REST and /ws/live (SIMULATED label)
 backend/app/config.py      settings + every fusion constant (ASSUMPTION - validate with geophysicist)
 backend/app/db.py          SQLite engine, sessions, seeding
 backend/app/models.py      SQLModel tables (PRD section 6)

@@ -105,11 +105,15 @@ def _issue(kind: str, severity: str, text: str, refs: list | None = None) -> dic
 def evidence_issues(*, crowd_only: bool, scopes_triggered_near: int, n_online_stations: int,
                     silent_quarters: list[str], offline_stations: list[tuple[str, int]],
                     crowd_median_residual: float | None, scope_conflicts: list[tuple[str, str]],
-                    unsupported_signs: dict[str, int], too_early_ids: list[int]) -> list[dict]:
+                    unsupported_signs: dict[str, int], too_early_ids: list[int],
+                    silent_scopes: list[tuple[str, str, int]] = ()) -> list[dict]:
     """Apply the PRD 8.8 rules to the facts the engine gathered about one event."""
     issues = []
     if scopes_triggered_near == 0:
         issues.append(_issue("missing", "low", "No seismoscope confirmation near the epicenter"))
+    for scope_id, name, mmi in silent_scopes:
+        issues.append(_issue("missing", "low", f"{scope_id} {name} did not trigger (expected MMI {roman(mmi)})",
+                             [scope_id]))
     if n_online_stations < config.MIN_STATIONS_FOR_EVENT:
         issues.append(_issue("missing", "high", f"Location from {n_online_stations} stations only, low accuracy"))
     for q in silent_quarters:

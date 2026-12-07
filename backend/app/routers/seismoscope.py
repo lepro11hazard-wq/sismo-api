@@ -1,4 +1,4 @@
-"""Seismoscope records: one JSON record, or a CSV upload. Store only.
+"""Seismoscope records: one JSON record, or a CSV upload. Each input runs fusion and is broadcast live.
 
 CSV columns: scope_id,lat,lon,peak_displacement_mm,direction_deg,recorded_iso
 The CSV is sent as the raw request body (Content-Type: text/csv), so no extra
@@ -7,40 +7,25 @@ multipart library is needed.
 
 import csv
 import io
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
 from sqlmodel import Session
 
+from .. import ingest
 from ..db import get_session
-from ..fusion.engine import run_after_input
-from ..models import SeismoscopeRecord
-from ..util import iso_to_ms, now_ms
+from ..schemas import ScopeIn
+from ..util import iso_to_ms
 
 router = APIRouter(prefix="/api/seismoscope", tags=["seismoscope"])
 
 CSV_COLUMNS = ["scope_id", "lat", "lon", "peak_displacement_mm", "direction_deg", "recorded_iso"]
 
 
-class ScopeIn(BaseModel):
-    scope_id: str
-    lat: float
-    lon: float
-    peak_displacement_mm: float
-    direction_deg: Optional[float] = None
-    recorded_ms: int
-    simulated: bool = False
-
-
 @router.post("")
 def post_record(rec: ScopeIn, session: Session = Depends(get_session)) -> dict:
     """Store one seismoscope record."""
-    row = SeismoscopeRecord(**rec.model_dump(), received_ms=now_ms())
-    session.add(row)
-    session.commit()
-    run_after_input(session)
-    return {"stored": 1, "id": row.id}
+    rows = ingest.store_scopes(session, [rec.model_dump()])
+    return {"stored": 1, "id": rows[0].id}
 
 
 def parse_csv(text: str) -> list[dict]:
@@ -73,9 +58,5 @@ async def upload_csv(request: Request, session: Session = Depends(get_session)) 
         records = parse_csv(text)
     except ValueError as exc:
         raise HTTPException(422, f"Bad CSV: {exc}") from exc
-    received = now_ms()
-    rows = [SeismoscopeRecord(**r, received_ms=received) for r in records]
-    session.add_all(rows)
-    session.commit()
-    run_after_input(session)
+    rows = ingest.store_scopes(session, records)
     return {"stored": len(rows)}

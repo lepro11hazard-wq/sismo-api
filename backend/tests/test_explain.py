@@ -97,6 +97,12 @@ def test_each_rule_produces_its_issue():
     assert next(i for i in issues if i["text"].startswith("2 reports"))["refs"] == [4, 9]
 
 
+def test_silent_scope_is_a_low_missing_issue():
+    issues = ex.evidence_issues(**base_facts(silent_scopes=[("SC-03", "Limbe", 3)]))
+    assert issues == [{"kind": "missing", "severity": "low", "text": "SC-03 Limbe did not trigger (expected MMI III)",
+                       "refs": ["SC-03"]}]
+
+
 def test_has_high_issue():
     assert ex.has_high_issue([{"severity": "low"}, {"severity": "high"}])
     assert not ex.has_high_issue([{"severity": "low"}])
