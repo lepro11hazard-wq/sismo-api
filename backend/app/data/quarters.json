@@ -1,0 +1,20 @@
+{
+  "note": "Approximate, verify. Quarter centres are rough WGS84 positions used only when a report has no GPS.",
+  "quarters": [
+    {"name": "Molyko", "town": "Buea", "lat": 4.150, "lon": 9.287},
+    {"name": "Bokwango", "town": "Buea", "lat": 4.170, "lon": 9.225},
+    {"name": "Great Soppo", "town": "Buea", "lat": 4.162, "lon": 9.247},
+    {"name": "Bonduma", "town": "Buea", "lat": 4.144, "lon": 9.271},
+    {"name": "Mile 16", "town": "Buea", "lat": 4.118, "lon": 9.296},
+    {"name": "Muea", "town": "Buea", "lat": 4.109, "lon": 9.318},
+    {"name": "Bota", "town": "Limbe", "lat": 4.003, "lon": 9.192},
+    {"name": "Down Beach", "town": "Limbe", "lat": 4.013, "lon": 9.206},
+    {"name": "Mile 4", "town": "Limbe", "lat": 4.035, "lon": 9.215},
+    {"name": "Limbe", "town": "Limbe", "lat": 4.016, "lon": 9.211},
+    {"name": "Mutengene", "town": "Tiko", "lat": 4.091, "lon": 9.311},
+    {"name": "Tiko", "town": "Tiko", "lat": 4.075, "lon": 9.360},
+    {"name": "Ekona", "town": "Muyuka", "lat": 4.215, "lon": 9.322},
+    {"name": "Idenau", "town": "Idenau", "lat": 4.226, "lon": 8.994},
+    {"name": "Bakingili", "town": "Idenau", "lat": 4.064, "lon": 9.054}
+  ]
+}

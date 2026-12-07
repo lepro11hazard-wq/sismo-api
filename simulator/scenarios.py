@@ -1,0 +1,190 @@
+"""Scenario definitions (PRD section 9). Every value produced here is SIMULATED.
+
+A scenario is a function (start_ms, rng) -> list of Action, sorted by time.
+Each Action is one HTTP POST the simulator makes `t_s` seconds after start
+(at speed 1). Physics uses the same placeholder constants as the backend
+(config.py) so the fusion engine can recover the event in M2.
+"""
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from backend.app import config
+from backend.app.util import load_data
+
+
+@dataclass(order=True)
+class Action:
+    t_s: float
+    path: str = field(compare=False)
+    payload: object = field(compare=False)
+    label: str = field(default="", compare=False)
+
+
+# --- small physics helpers (simulator only) ---------------------------------
+
+def distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance in km (haversine)."""
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+def hypo_km(lat: float, lon: float, ev: dict) -> float:
+    return math.hypot(distance_km(lat, lon, ev["lat"], ev["lon"]), ev["depth_km"])
+
+
+def predicted_mmi(r_km: float, mag: float) -> float:
+    return config.ATTEN_A + config.ATTEN_B * mag - config.ATTEN_C * math.log10(max(r_km, 1.0))
+
+
+def amplitude_mm(r_km: float, mag: float) -> float:
+    log_a = mag - config.MAG_LOG_DIST * math.log10(r_km) - config.MAG_LIN_DIST * r_km - config.MAG_CONST
+    return 10 ** log_a
+
+
+def displacement_for_mmi(mmi: int) -> float:
+    """Middle of the displacement bin that maps to this MMI in the config lookup."""
+    table = config.SCOPE_DISPLACEMENT_TO_MMI
+    for i, (lo, m) in enumerate(table):
+        if m == mmi:
+            hi = table[i + 1][0] if i + 1 < len(table) else lo * 2
+            return math.sqrt(lo * hi)
+    return table[0][0] if mmi < table[0][1] else table[-1][0] * 1.5
+
+
+def answers_for_mmi(mmi: int) -> dict:
+    """Plain-question answers a citizen feeling this MMI would give (PRD 8.1)."""
+    return {
+        "felt": mmi >= 2,
+        "hanging_objects_swung": mmi >= 4,
+        "woke_or_objects_fell": mmi >= 5,
+        "hard_to_stand": mmi >= 6,
+        "damage": mmi >= 7,
+    }
+
+
+def fake_phone(rng: np.random.Generator) -> str:
+    return "+2376" + "".join(str(d) for d in rng.integers(0, 10, size=8))
+
+
+# --- scenario 1: buea_tremor --------------------------------------------------
+
+BUEA_QUARTERS = ["Molyko", "Bokwango", "Great Soppo", "Bonduma", "Mile 16", "Muea"]
+LATE_REPORTS = (7, 19, 31)  # indexes of the 3 offline-synced reports
+
+
+def _heartbeats(start_ms: int, stations: list[dict], times: list[float]) -> list[Action]:
+    return [
+        Action(t, "/api/seismic/heartbeat", {"station_code": s["code"], "ts_ms": start_ms + int(t * 1000)}, "heartbeat")
+        for t in times
+        for s in stations
+    ]
+
+
+def _picks(ev: dict, origin_t: float, stations: list[dict], rng) -> list[Action]:
+    """P and S picks at every station, with +/-0.1 s timing noise."""
+    out = []
+    vs = config.P_VELOCITY_KMS / config.VP_VS_RATIO
+    for s in stations:
+        r = hypo_km(s["lat"], s["lon"], ev)
+        for phase, v in (("P", config.P_VELOCITY_KMS), ("S", vs)):
+            travel = r / v + rng.uniform(-0.1, 0.1)
+            pick = {
+                "station_code": s["code"],
+                "phase": phase,
+                "arrival_ms": ev["origin_ms"] + int(travel * 1000),
+                "amplitude": round(amplitude_mm(r, ev["mag"]) * (1 if phase == "P" else 2.5), 5),
+                "frequency_hz": round(float(rng.uniform(3, 8)), 2),
+                "simulated": True,
+            }
+            out.append(Action(origin_t + travel + 0.5, "/api/seismic/picks", [pick], f"pick {s['code']} {phase}"))
+    return out
+
+
+def _scopes(ev: dict, origin_t: float, rng) -> list[Action]:
+    """Records from the 3 seismoscopes nearest the epicenter."""
+    scopes = sorted(load_data("seismoscopes.json")["seismoscopes"], key=lambda s: hypo_km(s["lat"], s["lon"], ev))[:3]
+    out = []
+    for i, s in enumerate(scopes):
+        mmi = int(round(predicted_mmi(hypo_km(s["lat"], s["lon"], ev), ev["mag"])))
+        rec = {
+            "scope_id": s["scope_id"], "lat": s["lat"], "lon": s["lon"],
+            "peak_displacement_mm": round(displacement_for_mmi(mmi) * float(rng.uniform(0.85, 1.15)), 3),
+            "direction_deg": round(float(rng.uniform(0, 360)), 1),
+            "recorded_ms": ev["origin_ms"] + 3000,
+            "simulated": True,
+        }
+        out.append(Action(origin_t + 10 + 4 * i, "/api/seismoscope", rec, f"scope {s['scope_id']}"))
+    return out
+
+
+def _citizen_report(ev: dict, quarter: dict, source: str, rng) -> tuple[dict, int]:
+    """One felt report near a quarter. Returns (payload, delay after origin in s)."""
+    lat = quarter["lat"] + float(rng.normal(0, 0.004))
+    lon = quarter["lon"] + float(rng.normal(0, 0.004))
+    mmi = int(np.clip(round(predicted_mmi(hypo_km(lat, lon, ev), ev["mag"]) + rng.uniform(-1, 1)), 2, 8))
+    delay = int(rng.uniform(10, 80))
+    p = {
+        "source": source,
+        "phone": fake_phone(rng),
+        "quarter": quarter["name"],
+        "device_ms": ev["origin_ms"] + delay * 1000,
+        "sounds": bool(mmi >= 4 and rng.random() < 0.5),
+        "language": str(rng.choice(["en", "fr", "pcm"])),
+        "simulated": True,
+    }
+    if source == "web":
+        p["device_id"] = "dev-" + "".join(rng.choice(list("0123456789abcdef"), size=8))
+        p["answers"] = answers_for_mmi(mmi)
+        if rng.random() < 0.6:  # GPS allowed
+            p["lat"], p["lon"] = round(lat, 5), round(lon, 5)
+    else:
+        level = int(np.clip(mmi - 1, 1, 5))
+        p["raw_text"] = f"Q {level} {quarter['name'].upper()}" + (" RUMBLE" if p["sounds"] else "")
+    return p, delay
+
+
+def _reports(ev: dict, origin_t: float, rng) -> list[Action]:
+    """45 felt reports, 3 of them offline-synced (arrive late), 2 duplicates and 1 prank."""
+    quarters = {q["name"]: q for q in load_data("quarters.json")["quarters"]}
+    out, payloads = [], []
+    for i in range(45):
+        q = quarters[BUEA_QUARTERS[i % len(BUEA_QUARTERS)]]
+        p, delay = _citizen_report(ev, q, "web" if i % 3 else "sms", rng)
+        late = i in LATE_REPORTS  # offline-synced: device time early, received at the end
+        if late:  # felt early, phone was offline, synced ~1 min later
+            p["device_ms"] = ev["origin_ms"] + int(rng.uniform(10, 30) * 1000)
+        t = 86 + LATE_REPORTS.index(i) if late else origin_t + delay
+        payloads.append((t, p))
+        out.append(Action(t, "/api/reports", p, "report (offline-synced)" if late else f"report {p['source']}"))
+    for t, p in payloads[1:3]:  # duplicates: same phone/device resend a little later
+        dup = {**p, "device_ms": p["device_ms"] + 8_000}
+        out.append(Action(t + 8, "/api/reports", dup, "report (duplicate)"))
+    prank = {
+        "source": "sms", "phone": fake_phone(rng), "quarter": "Limbe", "raw_text": "Q 5 LIMBE",
+        "device_ms": ev["origin_ms"] + 35_000, "simulated": True,
+    }
+    out.append(Action(origin_t + 35, "/api/reports", prank, "report (prank)"))
+    return out
+
+
+def buea_tremor(start_ms: int, rng: np.random.Generator) -> list[Action]:
+    """M~3.4 tremor at 4.18 N, 9.27 E, 8 km deep, played out over ~90 s."""
+    origin_t = 5.0
+    ev = {"lat": 4.18, "lon": 9.27, "depth_km": 8.0, "mag": 3.4, "origin_ms": start_ms + int(origin_t * 1000)}
+    stations = load_data("stations.json")["stations"]
+    actions = (
+        _heartbeats(start_ms, stations, [0, 30, 60, 89])
+        + _picks(ev, origin_t, stations, rng)
+        + _scopes(ev, origin_t, rng)
+        + _reports(ev, origin_t, rng)
+    )
+    return sorted(actions)
+
+
+SCENARIOS = {"buea_tremor": buea_tremor}

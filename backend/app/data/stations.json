@@ -1,0 +1,11 @@
+{
+  "note": "SIMULATED. Station codes from IRGM's network; positions and elevations are approximate. Replace with real coordinates if IRGM shares them.",
+  "stations": [
+    {"code": "EKT", "name": "Ekona", "lat": 4.214, "lon": 9.325, "elevation_m": 450, "kind": "digital"},
+    {"code": "ESU", "name": "Esuke", "lat": 4.249, "lon": 9.106, "elevation_m": 700, "kind": "digital"},
+    {"code": "IDE", "name": "Idenau", "lat": 4.236, "lon": 8.995, "elevation_m": 50, "kind": "digital"},
+    {"code": "BOJ", "name": "Bojongo", "lat": 4.049, "lon": 9.219, "elevation_m": 150, "kind": "digital"},
+    {"code": "MAL", "name": "Malende", "lat": 4.129, "lon": 9.388, "elevation_m": 100, "kind": "digital"},
+    {"code": "BAK", "name": "Bakingili", "lat": 4.129, "lon": 9.069, "elevation_m": 60, "kind": "digital"}
+  ]
+}

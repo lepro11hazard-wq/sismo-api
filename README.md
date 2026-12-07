@@ -1,0 +1,80 @@
+# sismo-api
+
+Backend and simulator for **Sismo**, a multi-source monitoring platform for Mount Cameroon.
+It takes in seismic station picks, seismoscope records and citizen reports, and (from M2) fuses them into located events with an explainable confidence score.
+
+The frontend lives in the separate `sismo-web` repo. This API does **not** serve it. It allows the frontend's origin through CORS (`FRONTEND_URL`).
+
+> All station feeds, seismoscope records and simulator reports are **SIMULATED**. Each row carries `simulated: true`.
+
+## Status: milestone M1
+
+| Works | Not yet |
+|---|---|
+| Tables: Station, SeismicPick, SeismoscopeRecord, Report, Reporter, Event | Fusion engine (M2) |
+| `POST /api/seismic/picks`, `POST /api/seismic/heartbeat` | WebSocket `/ws/live` (M3) |
+| `POST /api/seismoscope`, `POST /api/seismoscope/upload` (CSV body) | SMS / USSD, `/lowband` (M4) |
+| `POST /api/reports`, `POST /api/sensor/trigger`, `GET /api/reports?since=` | Alert approval (M5) |
+| `GET /api/stations`, `/api/quarters`, `/api/seismoscopes`, `/api/events` | Other simulator scenarios |
+| `POST /api/demo/reset` and the `buea_tremor` simulator scenario | |
+
+## Run locally (Windows PowerShell)
+
+Run each command on its own line from the `sismo-api` folder. Use Python 3.11 (Render's version) if you have it. 3.13 also works locally. Avoid 3.15 because some wheels are not out yet.
+
+```powershell
+py -3.11 -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+copy .env.example .env
+uvicorn backend.app.main:app --reload --port 8000
+```
+
+Open http://localhost:8000/docs for the interactive API.
+
+In a second terminal (venv active), play the scenario:
+
+```powershell
+python simulator/simulate.py buea_tremor --speed 1 --reset
+```
+
+`--speed 10` plays the ~90 s scenario in ~9 s. `--reset` clears the database first.
+
+Run the tests:
+
+```powershell
+python -m pytest -q
+```
+
+### Seismoscope CSV upload
+
+Send the CSV as the raw request body. Columns: `scope_id,lat,lon,peak_displacement_mm,direction_deg,recorded_iso`.
+
+```powershell
+curl.exe -X POST http://localhost:8000/api/seismoscope/upload -H "Content-Type: text/csv" --data-binary "@records.csv"
+```
+
+## Environment
+
+See `.env.example`. `FRONTEND_URL` takes a comma-separated list of allowed origins, for example `http://localhost:8080,https://sismo-web.onrender.com`.
+
+## Deploy on Render (Web Service)
+
+- Build command: `pip install -r requirements.txt`
+- Start command: `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`
+- Environment: set `FRONTEND_URL` to the sismo-web Static Site URL. The `.python-version` file pins Python 3.11.
+- The SQLite file is lost on every redeploy or restart unless you attach a persistent disk. That is fine for the demo.
+
+## Layout
+
+```
+backend/app/main.py        FastAPI app, CORS, routers
+backend/app/config.py      settings + every fusion constant (ASSUMPTION - validate with geophysicist)
+backend/app/db.py          SQLite engine, sessions, seeding
+backend/app/models.py      SQLModel tables (PRD section 6)
+backend/app/routers/       seismic, seismoscope, reports, events, demo, telco (M4)
+backend/app/fusion/        fusion engine (M2)
+backend/app/data/          stations, seismoscopes, quarters (approximate, verify)
+backend/tests/             pytest
+simulator/                 simulate.py + scenarios.py
+```
