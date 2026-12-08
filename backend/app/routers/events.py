@@ -1,16 +1,20 @@
 """Read endpoints: events (with linked inputs and explanation), stations, quarters, seismoscopes.
 
 GET /api/seismoscopes/records?event_id= restores the map after a reload.
-/api/events/{id}/approve and the /lowband feed arrive in M4/M5.
+POST /api/events/{id}/approve records a human approval (no SMS yet). The /lowband feed arrives in M4.
 """
 
-from fastapi import APIRouter, Depends, HTTPException
+import hmac
+
+from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from sqlmodel import Session, select
 
+from .. import config
 from ..db import get_session
 from ..models import Event, Report, SeismoscopeRecord, Station
+from ..realtime import hub
 from ..serialize import event_json, scope_json, station_json
-from ..util import load_data
+from ..util import load_data, now_ms
 
 router = APIRouter(prefix="/api", tags=["events"])
 
@@ -62,6 +66,35 @@ def explain_event(event_id: int, session: Session = Depends(get_session)) -> dic
         "alert_status": e.alert_status,
         "simulated": e.simulated,
     }
+
+
+@router.post("/events/{event_id}/approve")
+def approve_event(event_id: int, analyst: str = Body("analyst", embed=True),
+                  x_analyst_token: str = Header(""), session: Session = Depends(get_session)) -> dict:
+    """A person approves the public alert for an event that is waiting for approval.
+
+    Needs the X-Analyst-Token header to match the ANALYST_TOKEN env var (PRD section 7); if the
+    variable is not set, approval is switched off. Records who approved and when, then tells every
+    dashboard over /ws/live. Approving twice changes nothing. Sends no SMS: the quarter-head SMS
+    arrives with the SMS gateway (M4).
+    """
+    if not config.ANALYST_TOKEN:
+        raise HTTPException(503, "Approval is switched off: set ANALYST_TOKEN on the server")
+    if not hmac.compare_digest(x_analyst_token.encode(), config.ANALYST_TOKEN.encode()):
+        raise HTTPException(401, "Wrong analyst token")
+    event = _event_or_404(session, event_id)
+    if event.alert_status == "approved":
+        return event_json(event)
+    if event.alert_status != "pending_approval":
+        raise HTTPException(409, "This event has no alert waiting for approval")
+    event.alert_status = "approved"
+    event.approved_by = (analyst or "analyst").strip()[:60] or "analyst"
+    event.approved_ms = event.updated_ms = now_ms()
+    session.add(event)
+    session.commit()
+    out = event_json(event)
+    hub.publish("event_upsert", out)
+    return out
 
 
 @router.get("/stations")

@@ -101,6 +101,8 @@ class Event(SQLModel, table=True):
     n_scopes: int = 0
     n_reports: int = 0
     alert_status: str = "none"  # none / pending_approval / approved
+    approved_by: Optional[str] = None  # analyst name given at POST /api/events/{id}/approve
+    approved_ms: Optional[int] = _ms_field()
     created_ms: int = _ms_field(nullable=False)
     updated_ms: int = _ms_field(nullable=False)
     simulated: bool = False

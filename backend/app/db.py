@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 
+from sqlalchemy import inspect, text
 from sqlmodel import Session, SQLModel, create_engine
 
 from . import models  # noqa: F401  (registers the tables)
@@ -26,9 +27,19 @@ def seed_stations(session: Session) -> None:
     session.commit()
 
 
+def add_missing_event_columns() -> None:
+    """create_all() never alters an existing table: add the approval columns to an older sismo.db."""
+    with engine.begin() as conn:
+        have = {c["name"] for c in inspect(conn).get_columns("event")}
+        for name, sql_type in (("approved_by", "VARCHAR"), ("approved_ms", "BIGINT")):
+            if name not in have:
+                conn.execute(text(f"ALTER TABLE event ADD COLUMN {name} {sql_type}"))
+
+
 def init_db() -> None:
     """Create all tables and seed reference stations."""
     SQLModel.metadata.create_all(engine)
+    add_missing_event_columns()
     with Session(engine) as session:
         seed_stations(session)
 
