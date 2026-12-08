@@ -94,6 +94,10 @@ SCOPE_DISPLACEMENT_TO_MMI = [  # ASSUMPTION - validate with geophysicist
 # --- SMS level -> MMI (PRD 8.1) ---------------------------------------------
 SMS_LEVEL_TO_MMI = {1: 2, 2: 3, 3: 4, 4: 5, 5: 6}  # ASSUMPTION - validate with geophysicist
 
+# --- USSD strength 1 Light / 2 Strong / 3 Very strong -> MMI ----------------
+# Light = felt (III), Strong = objects fell (V), Very strong = hard to stand (VI).
+STRENGTH_TO_MMI = {1: 3, 2: 5, 3: 6}  # ASSUMPTION - validate with geophysicist
+
 # --- Citizen answers -> MMI (PRD 8.1) ---------------------------------------
 NOT_FELT_MMI = 1  # ASSUMPTION - validate with geophysicist
 FELT_ONLY_MMI = 3  # "felt it" alone is II-III; we take III. ASSUMPTION - validate with geophysicist
