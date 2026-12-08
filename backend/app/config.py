@@ -33,6 +33,8 @@ FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:8080,http://127.0.0.1
 ANALYST_TOKEN = os.getenv("ANALYST_TOKEN", "")
 AT_USERNAME = os.getenv("AT_USERNAME", "sandbox")
 AT_API_KEY = os.getenv("AT_API_KEY", "")
+# Comma-separated test numbers that receive the approved alert from the sandbox (e.g. +237670000001).
+AT_TEST_NUMBERS = [n.strip() for n in os.getenv("AT_TEST_NUMBERS", "").split(",") if n.strip()]
 
 # --- Station health ---------------------------------------------------------
 STATION_OFFLINE_AFTER_S = 120  # ASSUMPTION - validate with geophysicist

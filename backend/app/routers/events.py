@@ -1,7 +1,8 @@
 """Read endpoints: events (with linked inputs and explanation), stations, quarters, seismoscopes.
 
 GET /api/seismoscopes/records?event_id= restores the map after a reload.
-POST /api/events/{id}/approve records a human approval (no SMS yet). The /lowband feed arrives in M4.
+POST /api/events/{id}/approve records a human approval, then sends the alert via the Africa's Talking
+SANDBOX to the test numbers (sms_gateway). The /lowband feed arrives in M4.
 """
 
 import hmac
@@ -9,7 +10,7 @@ import hmac
 from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from sqlmodel import Session, select
 
-from .. import config
+from .. import config, sms_gateway
 from ..db import get_session
 from ..models import Event, Report, SeismoscopeRecord, Station
 from ..realtime import hub
@@ -75,8 +76,9 @@ def approve_event(event_id: int, analyst: str = Body("analyst", embed=True),
 
     Needs the X-Analyst-Token header to match the ANALYST_TOKEN env var (PRD section 7); if the
     variable is not set, approval is switched off. Records who approved and when, then tells every
-    dashboard over /ws/live. Approving twice changes nothing. Sends no SMS: the quarter-head SMS
-    arrives with the SMS gateway (M4).
+    dashboard over /ws/live. Only then is the alert SMS sent, through the Africa's Talking SANDBOX
+    to the AT_TEST_NUMBERS (skipped and logged if not configured). Approving twice changes nothing
+    and sends nothing again.
     """
     if not config.ANALYST_TOKEN:
         raise HTTPException(503, "Approval is switched off: set ANALYST_TOKEN on the server")
@@ -90,6 +92,9 @@ def approve_event(event_id: int, analyst: str = Body("analyst", embed=True),
     event.alert_status = "approved"
     event.approved_by = (analyst or "analyst").strip()[:60] or "analyst"
     event.approved_ms = event.updated_ms = now_ms()
+    session.add(event)
+    session.commit()  # the approval is saved before anything is sent
+    event.alert_sms = sms_gateway.send_alert(event)
     session.add(event)
     session.commit()
     out = event_json(event)

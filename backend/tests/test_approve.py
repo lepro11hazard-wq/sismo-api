@@ -16,6 +16,7 @@ T0 = 1_700_000_000_000  # event times in the past, so approved_ms (now) is later
 @pytest.fixture
 def session(monkeypatch):
     monkeypatch.setattr(config, "ANALYST_TOKEN", "secret-123")
+    monkeypatch.setattr(config, "AT_API_KEY", "")  # these tests never reach Africa's Talking
     eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     SQLModel.metadata.create_all(eng)
     with Session(eng) as s:

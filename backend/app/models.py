@@ -103,6 +103,7 @@ class Event(SQLModel, table=True):
     alert_status: str = "none"  # none / pending_approval / approved
     approved_by: Optional[str] = None  # analyst name given at POST /api/events/{id}/approve
     approved_ms: Optional[int] = _ms_field()
+    alert_sms: Optional[str] = None  # sandbox SMS result after approval, e.g. "SANDBOX · sent to 2 of 2 test numbers"
     created_ms: int = _ms_field(nullable=False)
     updated_ms: int = _ms_field(nullable=False)
     simulated: bool = False

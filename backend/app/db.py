@@ -31,7 +31,7 @@ def add_missing_event_columns() -> None:
     """create_all() never alters an existing table: add the approval columns to an older sismo.db."""
     with engine.begin() as conn:
         have = {c["name"] for c in inspect(conn).get_columns("event")}
-        for name, sql_type in (("approved_by", "VARCHAR"), ("approved_ms", "BIGINT")):
+        for name, sql_type in (("approved_by", "VARCHAR"), ("approved_ms", "BIGINT"), ("alert_sms", "VARCHAR")):
             if name not in have:
                 conn.execute(text(f"ALTER TABLE event ADD COLUMN {name} {sql_type}"))
 
